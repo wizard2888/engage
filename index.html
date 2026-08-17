@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Engage — token-gated communities</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.2/ethers.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0D0F10;
+    --panel: #16191B;
+    --panel-border: #262A2D;
+    --accent: #B9FF6B;
+    --accent-dim: #5C7A2E;
+    --text: #EDEFEF;
+    --muted: #6B7178;
+    --done: #B9FF6B;
+    --danger: #FF6B6B;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    padding: 56px 20px;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; }
+
+  header { text-align: center; margin-bottom: 40px; }
+  h1 { font-size: 32px; font-weight: 700; margin: 0; letter-spacing: -0.02em; }
+  header p { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+
+  .tabs { display: flex; gap: 4px; margin-bottom: 24px; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 8px; padding: 4px; }
+  .tab { flex: 1; text-align: center; padding: 10px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .tab.active { background: var(--accent); color: #0D0F10; }
+
+  .badge {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 28px;
+    position: relative;
+    overflow: hidden;
+  }
+  .badge::before {
+    content: "";
+    position: absolute;
+    top: -40px; right: -40px;
+    width: 120px; height: 120px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(185,255,107,0.08), transparent 70%);
+  }
+
+  label { display: block; font-size: 12px; color: var(--muted); margin: 14px 0 6px; font-weight: 500; }
+  label:first-child { margin-top: 0; }
+  input, select {
+    width: 100%;
+    background: #0A0C0D;
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 14px;
+    padding: 11px 12px;
+    border-radius: 6px;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+
+  button.primary {
+    margin-top: 20px;
+    width: 100%;
+    background: var(--accent);
+    color: #0D0F10;
+    border: none;
+    font-family: 'Inter', sans-serif;
+    font-weight: 700;
+    font-size: 14px;
+    padding: 13px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button.primary:hover { background: #c9ff8f; }
+  button.primary:disabled { background: var(--panel-border); color: var(--muted); cursor: default; }
+
+  .status-pill { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--muted); margin-top: 14px; text-align: center; }
+  .status-pill.ok { color: var(--done); }
+  .status-pill.err { color: var(--danger); }
+
+  .unlocked-box {
+    margin-top: 20px;
+    background: rgba(185,255,107,0.08);
+    border: 1px solid rgba(185,255,107,0.3);
+    border-radius: 8px;
+    padding: 18px;
+    text-align: center;
+  }
+  .unlocked-box a { color: var(--done); font-weight: 700; word-break: break-all; }
+
+  .hint { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+
+  footer { margin-top: 30px; text-align: center; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Engage</h1>
+    <p>Token-gated communities, verified on-chain</p>
+  </header>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="join">Join a community</div>
+    <div class="tab" data-tab="create">I'm a creator</div>
+  </div>
+
+  <!-- JOIN VIEW -->
+  <div class="badge" id="joinPanel">
+    <label for="communityIdInput">Community ID</label>
+    <input type="text" id="communityIdInput" placeholder="0x... (shared by the community creator)" />
+
+    <button class="primary" id="connectBtn">Connect wallet</button>
+    <button class="primary" id="checkBtn" style="display:none;">Check access &amp; join</button>
+
+    <div class="status-pill" id="joinStatus"></div>
+
+    <div class="unlocked-box" id="unlockedBox" style="display:none;">
+      <div id="unlockedTitle" style="margin-bottom:8px;font-weight:700;"></div>
+      <a id="unlockedLink" href="#" target="_blank" rel="noopener"></a>
+    </div>
+  </div>
+
+  <!-- CREATOR VIEW -->
+  <div class="badge" id="createPanel" style="display:none;">
+    <label for="slugInput">Community slug (a short unique name)</label>
+    <input type="text" id="slugInput" placeholder="my-first-community" />
+    <div class="hint">This generates the communityId people will use to join. Share the resulting ID as your community's "link".</div>
+
+    <label for="tokenTypeSelect">Gating token type</label>
+    <select id="tokenTypeSelect">
+      <option value="erc20">ERC20 (fungible token)</option>
+      <option value="nft">NFT (ERC721)</option>
+    </select>
+
+    <label for="tokenAddressInput">Token contract address</label>
+    <input type="text" id="tokenAddressInput" placeholder="0x..." />
+
+    <label for="minBalanceInput" id="minBalanceLabel">Minimum token balance required</label>
+    <input type="text" id="minBalanceInput" placeholder="e.g. 100" />
+    <div class="hint" id="minBalanceHint">For ERC20 tokens, this is entered in whole tokens — the app reads the token's decimals and converts it correctly. For NFTs, this is a raw count (e.g. 1 = must own at least one).</div>
+
+    <button class="primary" id="registerBtn">Register community on-chain</button>
+
+    <div class="status-pill" id="createStatus"></div>
+
+    <div class="hint" style="margin-top:16px;">
+      After registering, add the matching entry to <code>community-links.json</code> in your
+      deployment with the same communityId and the real invite link, then redeploy.
+      That file is what the backend checks before releasing the link — the token
+      requirement lives on-chain, the actual invite link does not.
+    </div>
+  </div>
+
+  <footer>contract: <span id="contractAddr">not yet deployed — set CONTRACT_ADDRESS below</span></footer>
+</div>
+
+<script>
+  // ---- CONFIG: fill these in after you deploy CommunityGate ----
+  const CONTRACT_ADDRESS = "0x2f06550E61029969c189CA6587C0D5C12484B8A1";
+  const JOIN_API_URL = "/api/join"; // relative path works once deployed on Vercel
+  const BOT_NETWORK = {
+    chainId:  "0x2A5", // 677 = mainnet
+    chainName: "BOT Chain",
+    nativeCurrency: { name: "BOT", symbol: "BOT", decimals: 18 },
+    rpcUrls: ["https://rpc.botchain.ai"],
+    blockExplorerUrls: ["https://scan.botchain.ai/"],
+  };
+  const GATE_ABI = [
+    "function registerCommunity(bytes32 communityId, address token, uint256 minBalance) external",
+    "function checkAccess(bytes32 communityId, address wallet) external view returns (bool)",
+  ];
+  const ERC20_DECIMALS_ABI = ["function decimals() external view returns (uint8)"];
+  // -----------------------------------------------------------------
+
+  document.getElementById("contractAddr").textContent =
+    CONTRACT_ADDRESS.startsWith("PASTE") ? "not yet deployed — set CONTRACT_ADDRESS in index.html" : CONTRACT_ADDRESS;
+
+  let provider, signer, userAddress, gate;
+
+  // --- Tabs ---
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+      tab.classList.add("active");
+      document.getElementById("joinPanel").style.display = tab.dataset.tab === "join" ? "block" : "none";
+      document.getElementById("createPanel").style.display = tab.dataset.tab === "create" ? "block" : "none";
+    });
+  });
+
+  document.getElementById("tokenTypeSelect").addEventListener("change", (e) => {
+    const isNft = e.target.value === "nft";
+    document.getElementById("minBalanceLabel").textContent = isNft
+      ? "Minimum NFTs required"
+      : "Minimum token balance required";
+    document.getElementById("minBalanceHint").textContent = isNft
+      ? "Raw count of NFTs the wallet must own (e.g. 1 = must own at least one)."
+      : "Entered in whole tokens — the app reads the token's decimals and converts it correctly.";
+  });
+
+  function setStatus(elId, msg, type) {
+    const el = document.getElementById(elId);
+    el.textContent = msg;
+    el.className = "status-pill" + (type ? " " + type : "");
+  }
+
+  async function ensureNetwork() {
+    const currentChainId = await window.ethereum.request({ method: "eth_chainId" });
+    if (currentChainId === BOT_NETWORK.chainId) return;
+    try {
+      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: BOT_NETWORK.chainId }] });
+    } catch (switchError) {
+      if (switchError.code === 4902) {
+        await window.ethereum.request({ method: "wallet_addEthereumChain", params: [BOT_NETWORK] });
+      } else {
+        throw switchError;
+      }
+    }
+  }
+
+  async function connect() {
+    if (!window.ethereum) { setStatus("joinStatus", "No wallet found — install MetaMask", "err"); return; }
+    if (CONTRACT_ADDRESS.startsWith("PASTE")) { setStatus("joinStatus", "Set CONTRACT_ADDRESS in index.html first", "err"); return; }
+    try {
+      await window.ethereum.request({ method: "eth_requestAccounts" });
+      await ensureNetwork();
+      provider = new ethers.BrowserProvider(window.ethereum);
+      signer = await provider.getSigner();
+      userAddress = await signer.getAddress();
+      gate = new ethers.Contract(CONTRACT_ADDRESS, GATE_ABI, signer);
+
+      document.getElementById("connectBtn").style.display = "none";
+      document.getElementById("checkBtn").style.display = "block";
+      setStatus("joinStatus", `Connected: ${userAddress.slice(0, 6)}...${userAddress.slice(-4)}`, "ok");
+    } catch (err) {
+      console.error(err);
+      setStatus("joinStatus", err.message || "Connection failed", "err");
+    }
+  }
+
+  document.getElementById("checkBtn").addEventListener("click", async () => {
+    const communityId = document.getElementById("communityIdInput").value.trim();
+    if (!communityId) { setStatus("joinStatus", "Enter a community ID", "err"); return; }
+
+    try {
+      setStatus("joinStatus", "Checking on-chain access...", "");
+      const message = `Join community ${communityId} for ${userAddress}`;
+      const signature = await signer.signMessage(message);
+
+      const res = await fetch(JOIN_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ communityId, address: userAddress, signature }),
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        document.getElementById("unlockedTitle").textContent = data.title || "Access granted";
+        document.getElementById("unlockedLink").href = data.url;
+        document.getElementById("unlockedLink").textContent = data.url;
+        document.getElementById("unlockedBox").style.display = "block";
+        setStatus("joinStatus", "Access granted", "ok");
+      } else {
+        setStatus("joinStatus", data.error || "Access denied", "err");
+      }
+    } catch (err) {
+      console.error(err);
+      setStatus("joinStatus", err.message || "Something went wrong", "err");
+    }
+  });
+
+  document.getElementById("registerBtn").addEventListener("click", async () => {
+    if (!signer) { setStatus("createStatus", "Connect your wallet first (Join a community tab)", "err"); return; }
+    const slug = document.getElementById("slugInput").value.trim();
+    const tokenType = document.getElementById("tokenTypeSelect").value;
+    const tokenAddress = document.getElementById("tokenAddressInput").value.trim();
+    const minBalanceStr = document.getElementById("minBalanceInput").value.trim();
+
+    if (!slug || !tokenAddress || !minBalanceStr) { setStatus("createStatus", "Fill in all fields", "err"); return; }
+
+    try {
+      const communityId = ethers.id(slug);
+      let minBalance;
+
+      if (tokenType === "nft") {
+        minBalance = BigInt(minBalanceStr);
+      } else {
+        const tokenContract = new ethers.Contract(tokenAddress, ERC20_DECIMALS_ABI, provider);
+        const decimals = await tokenContract.decimals();
+        minBalance = ethers.parseUnits(minBalanceStr, decimals);
+      }
+
+      const tx = await gate.registerCommunity(communityId, tokenAddress, minBalance);
+      setStatus("createStatus", "Registering on-chain...", "");
+      await tx.wait();
+      setStatus("createStatus", `Registered. Your communityId: ${communityId}`, "ok");
+    } catch (err) {
+      console.error(err);
+      setStatus("createStatus", err.reason || err.message || "Registration failed", "err");
+    }
+  });
+
+  document.getElementById("connectBtn").addEventListener("click", connect);
+</script>
+</body>
+</html>

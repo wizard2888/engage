@@ -1,0 +1,8 @@
+{
+  "_comment": "Map each communityId (bytes32 hash, computed from a slug via scripts/community-id.js) to the real, private invite link that should only be revealed to wallets that pass the on-chain token check. This file is deployed alongside the backend, so don't put anything here you wouldn't want in your repo's history - for real invite links, consider using a link that can be rotated/revoked (e.g. a Discord invite you can regenerate) rather than a permanent one, in case this ever needs to change.",
+
+  "0x1234...replace-with-real-communityId": {
+    "title": "My First Community",
+    "url": "https://discord.gg/your-invite-code"
+  }
+}
