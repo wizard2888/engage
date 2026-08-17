@@ -91,8 +91,44 @@ describe("CommunityGate", function () {
       expect(await gate.checkAccess(communityId, memberA.address)).to.equal(true);
     });
 
-    it("denies access to a wallet holding no NFTs", async function () {
+ it("denies access to a wallet holding no NFTs", async function () {
       expect(await gate.checkAccess(communityId, outsider.address)).to.equal(false);
+    });
+  });
+
+  describe("native BOT-gated access", function () {
+    const NATIVE_BOT = ethers.ZeroAddress;
+    const threshold = ethers.parseEther("1"); // must hold at least 1 BOT
+
+    beforeEach(async function () {
+      await gate.connect(creator).registerCommunity(communityId, NATIVE_BOT, threshold);
+    });
+
+    it("registers correctly with the native BOT sentinel address", async function () {
+      const community = await gate.communities(communityId);
+      expect(community.token).to.equal(NATIVE_BOT);
+      expect(community.minBalance).to.equal(threshold);
+    });
+
+    it("grants access to a wallet holding enough native BOT", async function () {
+      // memberA's default Hardhat balance is far above 1 ETH/BOT
+      expect(await gate.checkAccess(communityId, memberA.address)).to.equal(true);
+    });
+
+    it("denies access to a wallet whose native BOT balance is drained below the threshold", async function () {
+      // Drain memberB down to near-zero by sending almost everything away
+      const bal = await ethers.provider.getBalance(memberB.address);
+      const gasReserve = ethers.parseEther("0.5");
+      await memberB.sendTransaction({ to: outsider.address, value: bal - gasReserve });
+
+      expect(await gate.checkAccess(communityId, memberB.address)).to.equal(false);
+    });
+
+    it("does not make an external call for native BOT gating (no token contract involved)", async function () {
+      // outsider has no registered contract at their address; if checkAccess
+      // incorrectly tried an external call here it would revert instead of
+      // returning a clean boolean.
+      await expect(gate.checkAccess(communityId, outsider.address)).to.not.be.reverted;
     });
   });
 

@@ -140,17 +140,21 @@
     <div class="hint">This generates the communityId people will use to join. Share the resulting ID as your community's "link".</div>
 
     <label for="tokenTypeSelect">Gating token type</label>
-    <select id="tokenTypeSelect">
-      <option value="erc20">ERC20 (fungible token)</option>
-      <option value="nft">NFT (ERC721)</option>
-    </select>
+<select id="tokenTypeSelect">
+  <option value="native">BOT Chain (native BOT balance)</option>
+  <option value="erc20">ERC20 (fungible token)</option>
+  <option value="nft">NFT (ERC721)</option>
+</select>
 
-    <label for="tokenAddressInput">Token contract address</label>
-    <input type="text" id="tokenAddressInput" placeholder="0x..." />
+<div id="tokenAddressGroup" style="display:none;">
+  <label for="tokenAddressInput">Token contract address</label>
+  <input type="text" id="tokenAddressInput" placeholder="0x..." />
+</div>
 
-    <label for="minBalanceInput" id="minBalanceLabel">Minimum token balance required</label>
-    <input type="text" id="minBalanceInput" placeholder="e.g. 100" />
-    <div class="hint" id="minBalanceHint">For ERC20 tokens, this is entered in whole tokens — the app reads the token's decimals and converts it correctly. For NFTs, this is a raw count (e.g. 1 = must own at least one).</div>
+<label for="minBalanceInput" id="minBalanceLabel">Minimum BOT balance required</label>
+<input type="text" id="minBalanceInput" placeholder="e.g. 5" />
+<div class="hint" id="minBalanceHint">Entered in whole BOT (e.g. 5 = must hold at least 5 BOT). No token contract needed — this gates directly on the wallet's native BOT balance.</div>
+
 
     <button class="primary" id="registerBtn">Register community on-chain</button>
 
@@ -169,7 +173,7 @@
 
 <script>
   // ---- CONFIG: fill these in after you deploy CommunityGate ----
-  const CONTRACT_ADDRESS = "0x2f06550E61029969c189CA6587C0D5C12484B8A1";
+  const CONTRACT_ADDRESS = "0x6ee493F6a40a788bde669f7b5dA6C6aF2D20F959";
   const JOIN_API_URL = "/api/join"; // relative path works once deployed on Vercel
   const BOT_NETWORK = {
     chainId:  "0x2A5", // 677 = mainnet
@@ -200,15 +204,26 @@
     });
   });
 
-  document.getElementById("tokenTypeSelect").addEventListener("change", (e) => {
-    const isNft = e.target.value === "nft";
-    document.getElementById("minBalanceLabel").textContent = isNft
-      ? "Minimum NFTs required"
-      : "Minimum token balance required";
-    document.getElementById("minBalanceHint").textContent = isNft
-      ? "Raw count of NFTs the wallet must own (e.g. 1 = must own at least one)."
-      : "Entered in whole tokens — the app reads the token's decimals and converts it correctly.";
-  });
+ document.getElementById("tokenTypeSelect").addEventListener("change", (e) => {
+  const type = e.target.value;
+  const addressGroup = document.getElementById("tokenAddressGroup");
+  const label = document.getElementById("minBalanceLabel");
+  const hint = document.getElementById("minBalanceHint");
+
+  if (type === "native") {
+    addressGroup.style.display = "none";
+    label.textContent = "Minimum BOT balance required";
+    hint.textContent = "Entered in whole BOT (e.g. 5 = must hold at least 5 BOT). No token contract needed — this gates directly on the wallet's native BOT balance.";
+  } else if (type === "nft") {
+    addressGroup.style.display = "block";
+    label.textContent = "Minimum NFTs required";
+    hint.textContent = "Raw count of NFTs the wallet must own (e.g. 1 = must own at least one).";
+  } else {
+    addressGroup.style.display = "block";
+    label.textContent = "Minimum token balance required";
+    hint.textContent = "Entered in whole tokens — the app reads the token's decimals and converts it correctly.";
+  }
+});
 
   function setStatus(elId, msg, type) {
     const el = document.getElementById(elId);
@@ -282,35 +297,42 @@
   });
 
   document.getElementById("registerBtn").addEventListener("click", async () => {
-    if (!signer) { setStatus("createStatus", "Connect your wallet first (Join a community tab)", "err"); return; }
-    const slug = document.getElementById("slugInput").value.trim();
-    const tokenType = document.getElementById("tokenTypeSelect").value;
-    const tokenAddress = document.getElementById("tokenAddressInput").value.trim();
-    const minBalanceStr = document.getElementById("minBalanceInput").value.trim();
+  if (!signer) { setStatus("createStatus", "Connect your wallet first (Join a community tab)", "err"); return; }
+  const slug = document.getElementById("slugInput").value.trim();
+  const tokenType = document.getElementById("tokenTypeSelect").value;
+  const tokenAddress = document.getElementById("tokenAddressInput").value.trim();
+  const minBalanceStr = document.getElementById("minBalanceInput").value.trim();
 
-    if (!slug || !tokenAddress || !minBalanceStr) { setStatus("createStatus", "Fill in all fields", "err"); return; }
+  if (!slug || !minBalanceStr) { setStatus("createStatus", "Fill in all fields", "err"); return; }
+  if (tokenType !== "native" && !tokenAddress) { setStatus("createStatus", "Enter a token contract address", "err"); return; }
 
-    try {
-      const communityId = ethers.id(slug);
-      let minBalance;
+  try {
+    const communityId = ethers.id(slug);
+    let minBalance;
+    let tokenForContract;
 
-      if (tokenType === "nft") {
-        minBalance = BigInt(minBalanceStr);
-      } else {
-        const tokenContract = new ethers.Contract(tokenAddress, ERC20_DECIMALS_ABI, provider);
-        const decimals = await tokenContract.decimals();
-        minBalance = ethers.parseUnits(minBalanceStr, decimals);
-      }
-
-      const tx = await gate.registerCommunity(communityId, tokenAddress, minBalance);
-      setStatus("createStatus", "Registering on-chain...", "");
-      await tx.wait();
-      setStatus("createStatus", `Registered. Your communityId: ${communityId}`, "ok");
-    } catch (err) {
-      console.error(err);
-      setStatus("createStatus", err.reason || err.message || "Registration failed", "err");
+    if (tokenType === "native") {
+      tokenForContract = ethers.ZeroAddress; // NATIVE_BOT sentinel in the contract
+      minBalance = ethers.parseEther(minBalanceStr); // BOT is 18 decimals, same as ether units
+    } else if (tokenType === "nft") {
+      tokenForContract = tokenAddress;
+      minBalance = BigInt(minBalanceStr);
+    } else {
+      tokenForContract = tokenAddress;
+      const tokenContract = new ethers.Contract(tokenAddress, ERC20_DECIMALS_ABI, provider);
+      const decimals = await tokenContract.decimals();
+      minBalance = ethers.parseUnits(minBalanceStr, decimals);
     }
-  });
+
+    const tx = await gate.registerCommunity(communityId, tokenForContract, minBalance);
+    setStatus("createStatus", "Registering on-chain...", "");
+    await tx.wait();
+    setStatus("createStatus", `Registered. Your communityId: ${communityId}`, "ok");
+  } catch (err) {
+    console.error(err);
+    setStatus("createStatus", err.reason || err.message || "Registration failed", "err");
+  }
+});
 
   document.getElementById("connectBtn").addEventListener("click", connect);
 </script>
