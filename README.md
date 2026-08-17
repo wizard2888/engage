@@ -101,3 +101,4 @@ Then set `CONTRACT_ADDRESS` in `index.html` too, and pick the right
   tries to join), not a one-time snapshot. Worth deciding if that's actually
   the behavior you want - some communities might prefer "once you qualify,
   you're in permanently" instead, which would need different logic.
+
